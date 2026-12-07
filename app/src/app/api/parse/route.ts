@@ -16,8 +16,20 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ ok: false, reason: "empty-input", detail: "Invalid JSON body." }, { status: 400 });
   }
-  const result = await parsePayment(body.text ?? "", {
-    useLlm: body.useLlm !== false,
-  });
-  return NextResponse.json(result);
+  // L12: an agent throw is a JSON 502, not a bare 500.
+  try {
+    const result = await parsePayment(body.text ?? "", {
+      useLlm: body.useLlm !== false,
+    });
+    return NextResponse.json(result);
+  } catch (e) {
+    return NextResponse.json(
+      {
+        ok: false,
+        reason: "parse-error",
+        detail: `Parse service temporarily unavailable: ${e instanceof Error ? e.message.slice(0, 200) : "unknown error"}`,
+      },
+      { status: 502 },
+    );
+  }
 }

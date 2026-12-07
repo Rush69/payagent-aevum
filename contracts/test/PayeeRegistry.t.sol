@@ -90,4 +90,53 @@ contract PayeeRegistryTest is Test {
     function test_nameHashMatchesKeccak() public {
         assertEq(registry.nameHash("Acme Supplies"), keccak256(bytes("Acme Supplies")));
     }
+
+    // M3: 2-step ownership — propose then accept.
+    function test_transferOwnershipTwoStep() public {
+        registry.transferOwnership(other);
+        // Proposing does NOT transfer: old owner still owns and can act.
+        assertEq(registry.owner(), owner);
+        assertEq(registry.pendingOwner(), other);
+        registry.registerPayee("Acme Supplies", acme);
+        // Anyone other than the pending owner cannot accept.
+        vm.prank(acme);
+        vm.expectRevert(abi.encodeWithSelector(PayeeRegistry.NotOwner.selector, acme));
+        registry.acceptOwnership();
+        // Pending owner accepts; ownership moves and pending clears.
+        vm.prank(other);
+        registry.acceptOwnership();
+        assertEq(registry.owner(), other);
+        assertEq(registry.pendingOwner(), address(0));
+        // Old owner can no longer act.
+        vm.expectRevert(abi.encodeWithSelector(PayeeRegistry.NotOwner.selector, owner));
+        registry.registerPayee("Beta Corp", acme);
+    }
+
+    function test_transferOwnershipZeroAddressReverts() public {
+        vm.expectRevert(PayeeRegistry.ZeroAddress.selector);
+        registry.transferOwnership(address(0));
+    }
+
+    function test_onlyOwnerCanProposeTransfer() public {
+        vm.prank(other);
+        vm.expectRevert(abi.encodeWithSelector(PayeeRegistry.NotOwner.selector, other));
+        registry.transferOwnership(acme);
+    }
+
+    // N6 (round 2): cancelOwnershipTransfer clears the proposal; the
+    // owner keeps full power; cancelling with nothing pending reverts.
+    function test_cancelOwnershipTransfer() public {
+        registry.transferOwnership(other);
+        assertEq(registry.pendingOwner(), other);
+        registry.cancelOwnershipTransfer();
+        assertEq(registry.pendingOwner(), address(0));
+        assertEq(registry.owner(), owner);
+        registry.registerPayee("Acme Supplies", acme); // owner still acts
+        vm.expectRevert(PayeeRegistry.NoPendingTransfer.selector);
+        registry.cancelOwnershipTransfer();
+        registry.transferOwnership(other);
+        vm.prank(acme);
+        vm.expectRevert(abi.encodeWithSelector(PayeeRegistry.NotOwner.selector, acme));
+        registry.cancelOwnershipTransfer();
+    }
 }

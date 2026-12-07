@@ -8,7 +8,14 @@ pragma solidity ^0.8.20;
 ///      them) and looked up by keccak256(name). Re-registering a name updates
 ///      its address; revoking removes it. Only the owner can write.
 contract PayeeRegistry {
+    /// @dev Single-EOA owner (M3): 2-step transfer prevents fat-finger loss
+    ///      of ownership, but the owner key alone can still re-point any
+    ///      payee name. A multisig owner is out of scope for this challenge
+    ///      build; do not point this at mainnet funds with a single hot key.
     address public owner;
+    /// @dev Proposed owner, set by transferOwnership; only this address
+    ///      may call acceptOwnership().
+    address public pendingOwner;
 
     mapping(bytes32 => address) private _payees;
     mapping(bytes32 => string) private _names;
@@ -19,8 +26,11 @@ contract PayeeRegistry {
     event PayeeRegistered(string name, address indexed payee);
     event PayeeRevoked(string name, address indexed payee);
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
+    event OwnershipTransferProposed(address indexed previousOwner, address indexed newOwner);
+    event OwnershipTransferCancelled(address indexed owner, address indexed cancelledOwner);
 
     error NotOwner(address caller);
+    error NoPendingTransfer();
     error ZeroAddress();
     error EmptyName();
     error NotRegistered(string name);
@@ -96,9 +106,30 @@ contract PayeeRegistry {
         return _nameList.length;
     }
 
+    /// @notice Propose a new owner (step 1 of 2). Does NOT transfer
+    ///         ownership yet; the proposed owner must call acceptOwnership().
     function transferOwnership(address newOwner) external onlyOwner {
         if (newOwner == address(0)) revert ZeroAddress();
-        emit OwnershipTransferred(owner, newOwner);
-        owner = newOwner;
+        pendingOwner = newOwner;
+        emit OwnershipTransferProposed(owner, newOwner);
+    }
+
+    /// @notice Cancel a pending ownership proposal (N6). Only the current
+    ///         owner may cancel; reverts when no proposal is pending.
+    function cancelOwnershipTransfer() external onlyOwner {
+        address cancelled = pendingOwner;
+        if (cancelled == address(0)) revert NoPendingTransfer();
+        pendingOwner = address(0);
+        emit OwnershipTransferCancelled(owner, cancelled);
+    }
+
+    /// @notice Accept a proposed ownership transfer (step 2 of 2). Only
+    ///         the pending owner may call this.
+    function acceptOwnership() external {
+        if (msg.sender != pendingOwner) revert NotOwner(msg.sender);
+        address previousOwner = owner;
+        owner = pendingOwner;
+        pendingOwner = address(0);
+        emit OwnershipTransferred(previousOwner, owner);
     }
 }

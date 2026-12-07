@@ -34,15 +34,20 @@ receipt polling. Nothing off-chain can move money except a user-signed authoriza
 | `contracts/` | Foundry project: `PayeeRegistry.sol`, `AgentPay.sol`, tests, deploy script |
 | `agent/` | TypeScript intent parser + quote builder (`@payagent/agent`) |
 | `app/` | Next.js 15 chat UI: approval card, receipt view, audit timeline, `/api/*` routes |
-| `starter-kit/` | Local reference copy of the Aevum Starter Kit (MIT, PQA Labs) — **not part of the submission**; see NOTICE.md |
+| `docs/` | `ARCHITECTURE.md`, `SECURITY.md` (threat model + audit history), `JUDGING.md` (how to evaluate) |
 
 ## Deployed addresses (Aevum Testnet 44005)
 
-| Contract | Address |
-|---|---|
-| tUSD8 (official) | `0x456569838f1d43009A91ebA4263147Afd7233483` |
-| PayeeRegistry | TBD — deploy Tue 8 Dec 2026 (after Discord faucet claim) |
-| AgentPay | TBD — deploy Tue 8 Dec 2026 |
+| Contract | Address | Deploy block |
+|---|---|---|
+| tUSD8 (official) | `0x456569838f1d43009A91ebA4263147Afd7233483` | — |
+| PayeeRegistry | `0x9654c33AfCCFAcEf0a798F60B5Ff3F9B124EE24D` | 5085389 |
+| AgentPay (**current**) | `0xCd059bdC77A6aE9408Da9dbBa537BA0591A14651` | 5101315 |
+
+Superseded AgentPay deployments (do not use): `0x16248CFB…692a` (block
+5097732) and `0x6950eCEF…59b5` (block 5085389). Owner:
+`0xB20a5aa22128856B11c97e406F2F6e9C703Cc9fe`. Daily cap: 1000 tUSD8 per
+payer.
 
 Explorer: https://explorer-test.qday.info
 
@@ -54,39 +59,44 @@ Explorer: https://explorer-test.qday.info
 
 # 1. Contracts: build + test on a local fork of Aevum testnet
 anvil --fork-url https://rpc-test.qday.info --hardfork shanghai --port 8556 --chain-id 44005 &
-cd contracts && forge build && forge test
+cd contracts && forge build && forge test -j 1   # deterministic; default parallel run is flaky on deploy tests (vm.setEnv race)
 
 # 2. Agent + app
-cd agent && pnpm install && pnpm test        # 48 parse tests (incl. injection guard)
+cd agent && pnpm install && pnpm test        # 243 parse tests (incl. injection guard)
 cd ../app && pnpm install && pnpm build && pnpm start
 ```
 
 Demo seed data: payees Acme Supplies + Globex Corp, invoices INV-104 (250 tUSD8)
-and INV-105 (120 tUSD8) — see `agent/src/seed.ts` (seed data is fork-only).
+and INV-105 (120 tUSD8) — see `agent/seed.ts` (seed data is fork-only).
 
 ## Security model (summary)
 
 - Human approval is mandatory; the agent drafts quotes, never transactions.
 - Payee must be registered on-chain; unregistered payees are blocked.
 - Daily spend cap enforced **in the contract**, not just the UI; resets at UTC midnight.
-- Each `orderId` payable once; `orderId = keccak256(payer, invoiceRef, amount)` (unguessable).
+- Each `orderId` payable once per payer; `orderId = keccak256(payer, invoiceRef, payeeName, amount)` — deterministic, and safe because payments are keyed by `(payer, orderId)` (a different payer can pay the same invoice; there is no global one-payment-per-invoice invariant on-chain — see `docs/SECURITY.md`, N8).
 - Gasless authorizations: EIP-3009 `ReceiveWithAuthorization`, nonce bound to the
-  order, `validAfter` strictly in the past, 1-hour window; relayer verifies price +
+  order *and* the resolved payee address, `validAfter` strictly in the past, 1-hour window; relayer verifies price +
   order state, simulates first, and refuses anvil keys on real networks.
 - Prompt-injection guard: instruction-like input is rejected before any LLM/regex
-  work (7 rule families — see `agent/parse.ts`).
-- Full threat model: `docs/SECURITY.md` (coming with the Dec 9 docs pass).
+  work (see `agent/parse.ts`).
+- Full threat model + audit history: `docs/SECURITY.md`. Architecture:
+  `docs/ARCHITECTURE.md`. How to evaluate: `docs/JUDGING.md`.
 
-## Verification status (4 Dec 2026, local fork)
+## Verification status (7 Dec 2026, live testnet)
 
-- Starter kit: `make check` green (11/11 unit + 3/3 fork tests), fork deploy +
-  standard + gasless pay verified end-to-end. Kit commit `e87bcff`.
-- Contracts: `forge build` clean, **45/45 tests pass** (11 registry + 25 unit + 9 fork
-  vs real tUSD8). `evm_version = "shanghai"`.
-- Agent: `tsc` clean, **48/48 parse tests pass** (incl. 7 injection inputs blocked).
-  LLM verified live on the free tier (Packet, $0).
-- App: `tsc` clean, production `next build` clean (212 kB first load, 4 API routes).
-- Testnet deployment, docs pass, and demo video: scheduled 8–10 Dec 2026.
+- Contracts: `forge build` clean, **`forge test -j 1` 82/82 pass** (72 unit + 10 fork
+  vs real tUSD8). `evm_version = "shanghai"`. Two self-audit rounds + two fix
+  rounds: audit 1 found 30 items (0 Critical), re-audit found 27 (0 Critical),
+  all addressed (see `docs/SECURITY.md`).
+- Agent: `tsc` clean, **243/243 parse tests pass** (incl. injection-guard
+  bypasses blocked). LLM verified live on the free tier (Packet, $0).
+- App: `tsc` clean, production `next build` clean (4 API routes).
+- Testnet deployment: AgentPay `0xCd059bdC…4651` live at block 5101315;
+  1 success pay + over-cap block + unknown-payee block executed live
+  against it on 7 Dec 2026. Live gasless end-to-end is **not** yet verified
+  (no relayer key configured — the route answers 501); demo video: scheduled
+  10 Dec 2026; submission closes 11 Dec 2026 15:00 WIB.
 
 ## Credits
 

@@ -24,19 +24,45 @@ contract Deploy is Script {
 
     function run() external {
         uint256 deployerKey = vm.envUint("PRIVATE_KEY");
+        address deployer = vm.addr(deployerKey);
         address token = vm.envOr("TOKEN", DEFAULT_TOKEN);
         address existingRegistry = vm.envOr("REGISTRY", address(0));
         uint256 dailyCap = vm.envOr("DAILY_CAP", uint256(1000e6));
 
-        vm.startBroadcast(deployerKey);
+        // N5: validate TOKEN + DAILY_CAP like the registry (L4) — a typo'd
+        // TOKEN would deploy fine and make every payment revert at the
+        // token call, and DAILY_CAP=0 would make every payment revert
+        // OverDailyCap. Fail before any broadcast, not after.
+        require(token.code.length > 0, "Deploy: TOKEN has no code");
+        require(dailyCap != 0, "Deploy: DAILY_CAP is zero");
 
         PayeeRegistry registry;
         if (existingRegistry == address(0)) {
+            vm.startBroadcast(deployerKey);
             registry = new PayeeRegistry();
             console.log("PayeeRegistry deployed:", address(registry));
         } else {
+            // L4: validate the reused registry BEFORE deploying AgentPay
+            // against it — a typo'd address (EOA / wrong contract) would
+            // make every payment revert at resolvePayee, and a registry
+            // owned by another key would leave the deployer unable to
+            // register payees (split ownership).
+            // N3 (multisig path): a registry owned by the deployer is
+            // accepted, and so is one whose owner has PROPOSED the
+            // deployer as pending owner via the registry's 2-step
+            // transfer — a multisig-owned registry can be reused without
+            // first handing ownership to an EOA. The deployer should
+            // then call registry.acceptOwnership() to administer it.
+            require(existingRegistry.code.length > 0, "Deploy: REGISTRY has no code");
             registry = PayeeRegistry(existingRegistry);
+            require(
+                registry.owner() == deployer || registry.pendingOwner() == deployer,
+                "Deploy: REGISTRY owner is not the deployer"
+            );
+            uint256 count = registry.registeredCount(); // probe: must succeed
             console.log("PayeeRegistry reused:", address(registry));
+            console.log("Registered payees:", count);
+            vm.startBroadcast(deployerKey);
         }
 
         AgentPay agentPay = new AgentPay(IERC20(token), registry, dailyCap);

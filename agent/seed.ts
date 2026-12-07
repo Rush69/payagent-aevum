@@ -2,11 +2,12 @@
  * PayAgent — demo seed data.
  *
  * 2 demo payees + 2 demo invoices for the local anvil fork (and for the
- * labelled offline demo mode until the contracts are deployed on testnet).
- * Payee addresses below are the anvil-fork seed addresses the seed script
- * registers; they are TEST-ONLY placeholders. The seed script (seedPayees)
- * registers them on-chain via PayeeRegistry.registerPayee once the contracts
- * slice publishes addresses — never hard-code a deployed address here.
+ * labelled offline demo mode when the app is not wired to the deployed
+ * contracts). Payee addresses below are the anvil-fork seed addresses the
+ * seed script registers; they are TEST-ONLY placeholders. The seed script
+ * (seedPayees) registers them on-chain via PayeeRegistry.registerPayee —
+ * FORK ONLY (it refuses any non-localhost RPC, see below) — never
+ * hard-code a deployed address here.
  */
 export interface DemoPayee {
   name: string;
@@ -56,8 +57,11 @@ export const DEMO_DAILY_CAP_TUSD8 = "1000";
 
 /**
  * Register the demo payees on-chain. Requires PAYEE_REGISTRY_ADDRESS and a
- * test-only owner key in env (SEED_OWNER_KEY). Run from the fork/testnet only.
- * The key is read from env at runtime and never logged or stored.
+ * test-only owner key in env (SEED_OWNER_KEY). FORK ONLY: refuses to run
+ * against any RPC that is not localhost / 127.0.0.1 (see guard below), so
+ * the placeholder payees (0x1111…/0x2222…) can never be registered on
+ * testnet or mainnet by accident. The key is read from env at runtime and
+ * never logged or stored.
  */
 export async function seedPayees(): Promise<void> {
   const { createWalletClient, createPublicClient, http } = await import("viem");
@@ -66,9 +70,27 @@ export async function seedPayees(): Promise<void> {
     await import("./config");
   const { PAYEE_REGISTRY_ABI } = await import("./abis");
 
+  // I6: fork-only guard — seedPayees registers placeholder addresses, so it
+  // must never run against testnet (chain 44005) or any non-local RPC.
+  // A local anvil fork keeps the testnet chain id, so the chain id alone
+  // cannot tell them apart — the RPC hostname is the check.
+  let rpcHost: string;
+  try {
+    rpcHost = new URL(RPC_URL).hostname;
+  } catch {
+    throw new Error(`Refusing to seed: RPC_URL is not a valid URL (${RPC_URL}).`);
+  }
+  if (rpcHost !== "localhost" && rpcHost !== "127.0.0.1" && rpcHost !== "::1") {
+    throw new Error(
+      `Refusing to seed against ${RPC_URL}: seedPayees is fork-only (localhost anvil). ` +
+        `It registers placeholder payees (0x1111…/0x2222…) and must never run against testnet or mainnet. ` +
+        `Point NEXT_PUBLIC_RPC_URL at a local anvil fork (e.g. http://127.0.0.1:8556) to seed.`,
+    );
+  }
+
   if (!PAYEE_REGISTRY_ADDRESS) {
     throw new Error(
-      "PAYEE_REGISTRY_ADDRESS is not set — contracts slice has not published an address yet.",
+      "PAYEE_REGISTRY_ADDRESS is not set — point the env at the fork registry to seed.",
     );
   }
   const key = process.env.SEED_OWNER_KEY;
@@ -102,7 +124,7 @@ export async function seedPayees(): Promise<void> {
     await pub.waitForTransactionReceipt({ hash });
     console.log(`registered ${p.name} -> ${p.address} (${hash})`);
   }
-  console.log(`AgentPay (for reference): ${AGENT_PAY_ADDRESS ?? "not deployed yet"}`);
+  console.log(`AgentPay (for reference): ${AGENT_PAY_ADDRESS ?? "not configured in env"}`);
 }
 
 // Allow `tsx seed.ts` to run the seeder directly.

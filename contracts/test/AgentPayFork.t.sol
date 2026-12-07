@@ -37,6 +37,7 @@ contract AgentPayForkTest is Test {
     address payer = 0x70997970C51812dc3A010C7d01b50e0d17dc79C8;
     address relayer = makeAddr("relayer");
     address acme = makeAddr("acme");
+    address beta = makeAddr("beta");
 
     bytes32 order1 = keccak256("INV-104");
     bytes32 order2 = keccak256("INV-105");
@@ -78,7 +79,7 @@ contract AgentPayForkTest is Test {
         agentPay.pay(order1, "Acme Supplies", 250e6);
         assertEq(IRealTUSD8(TUSD8).balanceOf(acme), 250e6);
         assertEq(IRealTUSD8(TUSD8).balanceOf(address(agentPay)), 0);
-        assertTrue(agentPay.isPaid(order1));
+        assertTrue(agentPay.isPaid(payer, order1));
         assertEq(agentPay.spentToday(payer), 250e6);
     }
 
@@ -119,7 +120,7 @@ contract AgentPayForkTest is Test {
                 amount,
                 validAfter,
                 validBefore,
-                agentPay.authorizationNonce(orderId)
+                agentPay.authorizationNonce(orderId, acme)
             )
         );
         bytes32 digest = keccak256(
@@ -135,12 +136,28 @@ contract AgentPayForkTest is Test {
         uint256 validAfter = block.timestamp - 1;
         uint256 validBefore = block.timestamp + 3600;
         (uint8 v, bytes32 r, bytes32 s) = _signAuth(order1, 250e6, validAfter, validBefore);
-        assertFalse(IRealTUSD8(TUSD8).authorizationState(payer, agentPay.authorizationNonce(order1)));
+        assertFalse(IRealTUSD8(TUSD8).authorizationState(payer, agentPay.authorizationNonce(order1, acme)));
         vm.prank(relayer);
         agentPay.payWithAuthorization(order1, "Acme Supplies", payer, 250e6, validAfter, validBefore, v, r, s);
         assertEq(IRealTUSD8(TUSD8).balanceOf(acme), 250e6);
-        assertTrue(IRealTUSD8(TUSD8).authorizationState(payer, agentPay.authorizationNonce(order1)));
-        assertTrue(agentPay.isPaid(order1));
+        assertTrue(IRealTUSD8(TUSD8).authorizationState(payer, agentPay.authorizationNonce(order1, acme)));
+        assertTrue(agentPay.isPaid(payer, order1));
+    }
+
+    function test_forkPayWithAuthorizationPayeeRedirectFails() public {
+        // M2 against the REAL token: a signature for Acme Supplies,
+        // submitted with payeeName "Beta Corp", must revert at the token
+        // (nonce binds the resolved payee) and move no funds.
+        registry.registerPayee("Beta Corp", beta);
+        uint256 validAfter = block.timestamp - 1;
+        uint256 validBefore = block.timestamp + 3600;
+        (uint8 v, bytes32 r, bytes32 s) = _signAuth(order1, 250e6, validAfter, validBefore);
+        vm.prank(relayer);
+        vm.expectRevert();
+        agentPay.payWithAuthorization(order1, "Beta Corp", payer, 250e6, validAfter, validBefore, v, r, s);
+        assertEq(IRealTUSD8(TUSD8).balanceOf(beta), 0);
+        assertEq(IRealTUSD8(TUSD8).balanceOf(acme), 0);
+        assertFalse(agentPay.isPaid(payer, order1));
     }
 
     function test_forkPayWithAuthorizationReplayFails() public {
@@ -174,6 +191,6 @@ contract AgentPayForkTest is Test {
         vm.warp(block.timestamp + 1 days);
         vm.prank(payer);
         agentPay.pay(order2, "Acme Supplies", 1000e6);
-        assertTrue(agentPay.isPaid(order2));
+        assertTrue(agentPay.isPaid(payer, order2));
     }
 }
