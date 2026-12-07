@@ -4,7 +4,7 @@
 set -u
 cd ~/workspace/aevum-builder-challenge/contracts
 RPC=https://rpc-test.qday.info
-REGISTRY=0x9654c33AfCCFAcEf0a798F60B5Ff3F9B124EE24D
+REGISTRY=0xB876f31ae4F32a335aA9053473B5433081B47f48
 AGENTPAY=0xCd059bdC77A6aE9408Da9dbBa537BA0591A14651
 TOKEN=0x456569838f1d43009A91ebA4263147Afd7233483
 PAYER=0xB20a5aa22128856B11c97e406F2F6e9C703Cc9fe
@@ -18,7 +18,7 @@ echo "== resolve check"
 $CAST call $REGISTRY "resolvePayee(string)(address,bool)" "Acme Supplies" --rpc-url $RPC
 
 echo "== 2. checkPayment success case (0.5 tUSD8, INV-104)"
-ORDER1=$($CAST keccak "aevum-test-success-INV-104")
+ORDER1=$($CAST keccak "aevum-test-success-INV-104-$(date +%s)")
 echo "order1: $ORDER1"
 $CAST call $AGENTPAY "checkPayment(address,string,uint256,bytes32)(bool,string)" $PAYER "Acme Supplies" 500000 $ORDER1 --rpc-url $RPC
 

@@ -37,12 +37,19 @@ on request — so a fresh reviewer reads the code, not our verdicts.
 | Fix round 1 | **30/30 addressed: 29 FIXED in code, 1 DOCUMENTED** (M3 multisig residual — code mitigations done, full multisig out of scope). Verified: parse tests 140/140, forge unit tests 59/59. |
 | Re-audit (from scratch, same method) | **0 Critical · 2 High · 3 Medium · 15 Low · 7 Info — 27 items.** Original 30: **20 FIXED, 8 CHANGED** (partially fixed, residuals remain). No new fund-loss path. Both new Highs are residual variants of the already-published H1/H2 classes — the exact triggers from audit 1 are closed, but the same parsing/guard weaknesses have demonstrated new variants. |
 | Fix round 2 | **27/27 addressed: 26 FIXED in code, 1 DOCUMENTED** (contracts N8 — the deliberate payer-keyed trade-off, see below). Verified: `forge test -j 1` 82/82 (72 unit + 10 fork), agent 243/243, `tsc` clean, `next build` clean, coordinator spot-check harness 28/28. |
+| Third-eye audit (Cemong, independent, 7 Dec 2026) | **No fund-loss. 1 Low (F-1) + 5 informational notes.** F-1: the live registry was still Dec-4 code (3,145 bytes, single-step ownership) — the 2-step ownership fix never reached the chain for the registry, because the deploy script reused it. Independently reproduced: 82/82 tests, AgentPay bytecode byte-identical to HEAD, real tUSD8 + domain separator verified live. |
+| Fix F-1 (same day) | **Registry redeployed from HEAD + Acme re-registered + `setRegistry`.** New registry `0xB876f31ae4F32a335aA9053473B5433081B47f48` (block 5103771, 3,499 bytes, `pendingOwner()` live). Old registry `0x9654c33A…24D` abandoned. End-to-end re-verified with a fresh 0.1 tUSD8 pay + both block cases. |
 
 ## What was verified live (current deployment, 7 Dec 2026)
 
 - AgentPay `0xCd059bdC77A6aE9408Da9dbBa537BA0591A14651`, block 5101315,
   tx `0xa30214ae4354268b12da0c94c8023894480c61ce11e51a96e5cd2cf40f281448`
   (8,031 bytes of code on-chain, matching the compiled artifact).
+- PayeeRegistry `0xB876f31ae4F32a335aA9053473B5433081B47f48`, block 5103771,
+  tx `0xd0b000501fd59b54b28fa1c6a6ea9e7e2318b0acbd852586e5c1f51e5069462a`
+  (3,499 bytes, matching the compiled artifact; `pendingOwner()` live).
+  Acme Supplies re-registered on it (block 5103793); AgentPay pointed at
+  it via `setRegistry` (block 5103801).
 - 1 success pay (0.5 tUSD8 to Acme Supplies, `isPaid(payer, orderId)` true),
   1 over-cap block (reverts `OverDailyCap`), 1 unknown-payee block
   (reverts `UnknownPayee`) — all against the current deployment.
@@ -61,6 +68,11 @@ on request — so a fresh reviewer reads the code, not our verdicts.
   (`setRegistry` / `registerPayee`). A multisig or timelocked owner needs
   a key-management decision, not more code — it is out of scope for this
   challenge build. Do not point this at mainnet funds with a single hot key.
+  Correction (F-1, found by the third-eye audit): the 2-step mitigation
+  existed in code for both contracts since fix round 1, but on-chain it
+  only reached AgentPay — the live registry stayed Dec-4 code until
+  7 Dec 2026 ~17:24 WIB, when a fresh registry from HEAD was deployed
+  and AgentPay was pointed at it. The old registry is abandoned.
 - **Gasless end-to-end is NOT verified live.** The relay route is built,
   unit-tested, and curl-checked (400/422/429/501/503 envelopes), but no
   live `payWithAuthorization` has executed on testnet: no relayer key is

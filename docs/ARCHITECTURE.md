@@ -28,15 +28,20 @@ repo.
 | Contract | Address | Deploy block | Deploy tx |
 |---|---|---|---|
 | tUSD8 (official) | `0x456569838f1d43009A91ebA4263147Afd7233483` | — | — |
-| PayeeRegistry | `0x9654c33AfCCFAcEf0a798F60B5Ff3F9B124EE24D` | 5085389 | `0x1463eb0c…ff86d` |
+| PayeeRegistry (**current**) | `0xB876f31ae4F32a335aA9053473B5433081B47f48` | 5103771 | `0xd0b00050…9462a` |
 | AgentPay (**current**) | `0xCd059bdC77A6aE9408Da9dbBa537BA0591A14651` | 5101315 | `0xa30214ae…1448` |
 
 Explorer: https://explorer-test.qday.info · RPC: https://rpc-test.qday.info
 
 Superseded AgentPay deployments (do not use): `0x16248CFB…692a` (block
 5097732, round-1 fixes) and `0x6950eCEF…59b5` (block 5085389, original).
-The registry was reused across all three deployments, so payee registrations
-survive redeploys. Owner/deployer for both contracts:
+Superseded PayeeRegistry (do not use): `0x9654c33A…24D` (block 5085389,
+Dec-4 code, single-step ownership). It was replaced 7 Dec 2026 after
+third-eye audit finding F-1: the round-1/2 2-step ownership fix had never
+reached the chain for the registry, because the deploy script reused it.
+Acme Supplies was re-registered on the new registry (block 5103793) and
+AgentPay was pointed at it via `setRegistry` (block 5103801), so payee
+registrations on the current registry are fresh. Owner/deployer for both contracts:
 `0xB20a5aa22128856B11c97e406F2F6e9C703Cc9fe`. Daily cap: 1000 tUSD8 per payer.
 
 ## Contracts (`contracts/src/`)

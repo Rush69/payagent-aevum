@@ -22,14 +22,16 @@ hidden.
 | Contract | Address | Deploy block |
 |---|---|---|
 | tUSD8 (official) | `0x456569838f1d43009A91ebA4263147Afd7233483` | — |
-| PayeeRegistry | `0x9654c33AfCCFAcEf0a798F60B5Ff3F9B124EE24D` | 5085389 |
+| PayeeRegistry (**current**) | `0xB876f31ae4F32a335aA9053473B5433081B47f48` | 5103771 |
 | AgentPay (**current**) | `0xCd059bdC77A6aE9408Da9dbBa537BA0591A14651` | 5101315 |
 
 Explorer: https://explorer-test.qday.info (open any address above).
 RPC: https://rpc-test.qday.info
 
 Superseded AgentPay deployments (do not use): `0x16248CFB…692a` (block
-5097732) and `0x6950eCEF…59b5` (block 5085389). Owner:
+5097732) and `0x6950eCEF…59b5` (block 5085389). Superseded PayeeRegistry
+(do not use): `0x9654c33A…24D` (block 5085389, Dec-4 code without 2-step
+ownership — replaced 7 Dec 2026 after third-eye audit finding F-1). Owner:
 `0xB20a5aa22128856B11c97e406F2F6e9C703Cc9fe`. Daily cap: 1000 tUSD8 per
 payer, resetting at UTC midnight.
 
