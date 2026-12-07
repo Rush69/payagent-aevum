@@ -1,7 +1,6 @@
 # PayAgent — Judging Guide
 
-**Aevum Builder Challenge #1 (QDay) — track: Native AI Assistants (+
-Confirmation of Payee as the verification layer).**
+**Aevum Builder Challenge #1 (QDay) — track: Invoice Payments.**
 
 Submission: DoraHacks, closes **11 Dec 2026 15:00 WIB** (internal hard stop
 13:00 WIB). Demo Day: **15 Dec 2026 13:00–14:00 WIB, only if top 5** — live
@@ -37,8 +36,9 @@ payer, resetting at UTC midnight.
 
 ## Demo video
 
-Public demo video (< 5 min, YouTube): **TBD — not recorded yet.** The
-scenarios below are exactly what it will show.
+Public demo video (< 5 min, YouTube): https://www.youtube.com/watch?v=3D80iSlmdEA
+(2:14, published 7 Dec 2026). The scenarios below are exactly what it
+shows.
 
 ## Hosted demo
 
@@ -66,7 +66,7 @@ quote + approval card up to the signing step and see the rejection paths.
 
 ### Scenario 1 — Success
 
-> *Pay INV-104 to Acme Supplies 250 tUSD8*
+> *Pay INV-109 to Acme Supplies, 0.1 tUSD8*
 
 Quote card: payee ✅ registered (`0x1111…1111`), amount, cap remaining →
 Approve → sign once → tx hash + explorer link + `Paid` receipt, and the
@@ -94,8 +94,16 @@ Nothing is sent on-chain — blocks are shown from the read-only
 
 ### What was already run live (7 Dec 2026, current deployment)
 
-- 1 success pay: 0.5 tUSD8 to Acme Supplies, `isPaid(payer, orderId)`
-  true, tx `0x9f6f383203e3a41c3bea2171ae2c2b42c516f58b6ee558e469b7be36939561d8`.
+- 1 success pay (round-2 live test, not the video): 0.5 tUSD8 to Acme
+  Supplies, `isPaid(payer, orderId)` true, tx
+  `0x9f6f383203e3a41c3bea2171ae2c2b42c516f58b6ee558e469b7be36939561d8`.
+- 1 success pay (the demo video, v2): 0.1 tUSD8 to Acme Supplies
+  (INV-109), `isPaid` true, tx
+  `0xe8bdf20de2f0d7edda3fd24b640f3e0bf8f067e8de297b897fbcb609f948f550`
+  (block 5106946). Fresh in-tab wallet, zero allowance: token approval tx
+  `0xc1be5ee9f687d73d440e8958b4b28da9ffee93f40eefdb652858f538f44b7829`
+  (block 5106910) via the **Approve tUSD8** button, then the quote
+  re-checked to ok and the payment ran.
 - 1 over-cap block: reverts `OverDailyCap`.
 - 1 unknown-payee block: reverts `UnknownPayee`.
 - `checkPayment` before approval honestly reports `"insufficient
