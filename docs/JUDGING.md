@@ -57,7 +57,11 @@ Then open the app and try the three scenarios. The wallet card can generate
 a fresh throwaway test wallet in-tab (key never leaves the tab). To actually
 pay on testnet, the wallet needs tQDAY (gas) and tUSD8 — both from the QDay
 faucets (Discord `#faucet`: `/faucet <address>` → 1 tQDAY + 5 tUSD8, once
-per Discord account and address). Without funds you can still walk the
+per Discord account and address). A fresh wallet's first quote is blocked
+for insufficient allowance — that is the honest `checkPayment` preview, not
+an error. The card offers an **Approve tUSD8** button (token, spender,
+amount shown); after the approval confirms, the quote is re-checked and the
+normal Approve & pay buttons appear. Without funds you can still walk the
 quote + approval card up to the signing step and see the rejection paths.
 
 ### Scenario 1 — Success
@@ -68,7 +72,10 @@ Quote card: payee ✅ registered (`0x1111…1111`), amount, cap remaining →
 Approve → sign once → tx hash + explorer link + `Paid` receipt, and the
 payment appears in the audit timeline as a `PaymentExecuted` event. The
 receipt is verified against the approved quote (orderId, payer, payee,
-amount, intentHash) — a mismatched receipt is never shown as success.
+amount, intentHash) — a mismatched receipt is never shown as success. A
+fresh wallet's first quote is blocked for insufficient allowance; the card
+offers an **Approve tUSD8** button (token approval only — it pays nothing),
+and after it confirms the quote re-checks and the normal Approve appears.
 
 ### Scenario 2 — Blocked: over-cap
 
@@ -93,6 +100,14 @@ Nothing is sent on-chain — blocks are shown from the read-only
 - 1 unknown-payee block: reverts `UnknownPayee`.
 - `checkPayment` before approval honestly reports `"insufficient
   allowance"` (it checks allowance + balance since fix round 2).
+- UX fix live-tested 7 Dec 2026 (fresh wallet, zero allowance): the
+  allowance-blocked quote now offers an **Approve tUSD8** button; after the
+  approval confirms, the quote re-checks to ok and the normal Approve & pay
+  flow runs. Fresh-wallet pay: 0.1 tUSD8 to Acme Supplies (INV-108),
+  `isPaid` true, tx
+  `0x49949dad5705685a7d1496d1e70b4ad5f9e884ced745a13ceb6f9dba4f812cd0`
+  (block 5106243). Over-cap and unknown-payee quotes stay blocked with no
+  approve-token button (verified in the same session).
 
 ## What to look for
 
@@ -121,6 +136,6 @@ Nothing is sent on-chain — blocks are shown from the read-only
 - `agent/quote.ts` — quote builder, orderId/intentHash, receipt verification.
 - `app/src/app/api/relay/route.ts` — gasless relay checks (8 steps).
 - `app/src/app/page.tsx` — chat, approval card, `approve()` lock,
-  `checkStatus` / `unlockQuote`.
+  `approveToken()` (allowance step), `checkStatus` / `unlockQuote`.
 - `docs/ARCHITECTURE.md` — full architecture. `docs/SECURITY.md` — threat
   model + audit history + residuals.

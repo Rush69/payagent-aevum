@@ -1,8 +1,10 @@
 import type { Quote } from "@payagent/agent/quote";
 import {
+  AGENT_PAY_ADDRESS,
   CHAIN_ID,
   CHAIN_NAME,
   EXPLORER_URL,
+  TUSD8_ADDRESS,
   explorerAddressUrl,
   explorerTxUrl,
 } from "@payagent/agent/config";
@@ -90,6 +92,10 @@ export default function ApprovalCard({
   onUndoReject,
   onCheckStatus,
   onUnlockQuote,
+  onApproveToken,
+  tokenApproval,
+  tokenApprovalNote,
+  hasWallet,
 }: {
   quote: Quote;
   contractsDeployed: boolean;
@@ -112,6 +118,14 @@ export default function ApprovalCard({
   onUndoReject: () => void;
   onCheckStatus: () => void;
   onUnlockQuote: () => void;
+  /** Token-allowance step (UX deadlock fix, 7 Dec 2026): sent only when the
+   *  quote is blocked for insufficient allowance. */
+  onApproveToken: () => void;
+  /** Token-approval tx state for this quote. */
+  tokenApproval?: "idle" | "approving" | "failed";
+  tokenApprovalNote?: string | null;
+  /** Whether a wallet is connected — the approval must come from the payer. */
+  hasWallet: boolean;
 }) {
   // Rejected quotes collapse to a small summary — no transaction was sent,
   // and after 5 seconds the rejection is final (a new quote is needed).
@@ -141,6 +155,17 @@ export default function ApprovalCard({
     );
   }
 
+  // Token-allowance deadlock fix (7 Dec 2026): a quote blocked ONLY for
+  // insufficient allowance is recoverable in one click — the token approval
+  // is the missing step, not a reason to abandon the payment. Every other
+  // block (over-cap, unknown payee, duplicate, paused, balance, invalid
+  // payee, zero amount) stays blocked with no such button: checkPayment
+  // returns the FIRST failing reason, so an allowance block means the
+  // payee is registered, the amount is within the cap and the order is
+  // not a duplicate — allowance is the sole remaining blocker.
+  const needsTokenApproval =
+    quote.verdict === "blocked" && /insufficient allowance/i.test(quote.reason);
+
   const verdictBadge =
     quote.verdict === "ok" ? (
       <span className="badge ok">Ready to approve</span>
@@ -150,6 +175,10 @@ export default function ApprovalCard({
       <span className="badge bad">Blocked — unknown payee</span>
     ) : quote.verdict === "duplicate" ? (
       <span className="badge bad">Blocked — already paid</span>
+    ) : quote.verdict === "blocked" ? (
+      <span className="badge bad">
+        {needsTokenApproval ? "Blocked — insufficient allowance" : "Blocked"}
+      </span>
     ) : (
       <span className="badge bad">Parse failed</span>
     );
@@ -453,10 +482,72 @@ export default function ApprovalCard({
         </>
       )}
       {quote.verdict !== "ok" && (
-        <p className="note">
-          Blocked by design — nothing was sent on-chain. Try a registered payee within the
-          daily cap.
-        </p>
+        <>
+          <p className="note">
+            Blocked by design — nothing was sent on-chain. Try a registered payee within the
+            daily cap.
+          </p>
+          {needsTokenApproval && (
+            <>
+              <dl className="kv">
+                <dt>Token approval</dt>
+                <dd>
+                  Approve {quote.amount} tUSD8 for AgentPay — a separate token
+                  transaction, before the payment itself. The payment still
+                  needs your approval afterwards.
+                </dd>
+                <dt>Token</dt>
+                <dd>
+                  {TUSD8_ADDRESS ? (
+                    <a href={explorerAddressUrl(TUSD8_ADDRESS)} target="_blank" rel="noreferrer" className="mono">
+                      tUSD8 · {TUSD8_ADDRESS}
+                    </a>
+                  ) : (
+                    "tUSD8 (not configured)"
+                  )}
+                </dd>
+                <dt>Spender</dt>
+                <dd>
+                  {AGENT_PAY_ADDRESS ? (
+                    <a href={explorerAddressUrl(AGENT_PAY_ADDRESS)} target="_blank" rel="noreferrer" className="mono">
+                      AgentPay · {AGENT_PAY_ADDRESS}
+                    </a>
+                  ) : (
+                    "AgentPay (not configured)"
+                  )}
+                </dd>
+                <dt>Amount</dt>
+                <dd>{quote.amount} tUSD8</dd>
+                <dt>Network</dt>
+                <dd>
+                  {CHAIN_NAME} · Chain ID {CHAIN_ID}
+                </dd>
+              </dl>
+              <p className="note">
+                This sends a token approval only — it does not pay anything. After it
+                confirms, the quote is re-checked automatically; if it is ready, the
+                normal Approve &amp; pay buttons appear.
+              </p>
+              <div className="row">
+                <button
+                  disabled={busy || !hasWallet || !contractsDeployed || tokenApproval === "approving"}
+                  onClick={onApproveToken}
+                >
+                  {tokenApproval === "approving" ? "Approving…" : "Approve tUSD8"}
+                </button>
+              </div>
+              {!hasWallet && (
+                <p className="note">
+                  Connect a test wallet first — the approval must come from the wallet
+                  that will pay.
+                </p>
+              )}
+              {tokenApproval === "failed" && tokenApprovalNote && (
+                <p className="error">{tokenApprovalNote}</p>
+              )}
+            </>
+          )}
+        </>
       )}
     </div>
   );

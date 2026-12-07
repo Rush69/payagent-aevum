@@ -39,6 +39,7 @@ on request — so a fresh reviewer reads the code, not our verdicts.
 | Fix round 2 | **27/27 addressed: 26 FIXED in code, 1 DOCUMENTED** (contracts N8 — the deliberate payer-keyed trade-off, see below). Verified: `forge test -j 1` 82/82 (72 unit + 10 fork), agent 243/243, `tsc` clean, `next build` clean, coordinator spot-check harness 28/28. |
 | Third-eye audit (Cemong, independent, 7 Dec 2026) | **No fund-loss. 1 Low (F-1) + 5 informational notes.** F-1: the live registry was still Dec-4 code (3,145 bytes, single-step ownership) — the 2-step ownership fix never reached the chain for the registry, because the deploy script reused it. Independently reproduced: 82/82 tests, AgentPay bytecode byte-identical to HEAD, real tUSD8 + domain separator verified live. |
 | Fix F-1 (same day) | **Registry redeployed from HEAD + Acme re-registered + `setRegistry`.** New registry `0xB876f31ae4F32a335aA9053473B5433081B47f48` (block 5103771, 3,499 bytes, `pendingOwner()` live). Old registry `0x9654c33A…24D` abandoned. End-to-end re-verified with a fresh 0.1 tUSD8 pay + both block cases. |
+| UX fix — token-approval step (7 Dec 2026, app-only) | **A fresh wallet could never reach Approve & pay**: round-2 `checkPayment` checks allowance, so a zero-allowance quote was blocked with no way in the UI to approve the token first. Fix (UI only, no contract change): an insufficient-allowance block now offers an **Approve tUSD8** button (token, spender, amount shown); after it confirms, the quote re-checks and the normal flow appears. The button appears ONLY for that reason — over-cap and unknown-payee stay blocked without it. Live-tested end-to-end with a fresh wallet (INV-108, 0.1 tUSD8, `isPaid` true). |
 
 ## What was verified live (current deployment, 7 Dec 2026)
 
@@ -55,6 +56,13 @@ on request — so a fresh reviewer reads the code, not our verdicts.
   (reverts `UnknownPayee`) — all against the current deployment.
 - `checkPayment` now also checks allowance + balance: before approval it
   honestly reports `"insufficient allowance"` instead of ok.
+- The allowance block is recoverable in the UI: a fresh wallet's quote
+  offers an **Approve tUSD8** button (token approval only); after it
+  confirms, the quote re-checks to ok. Live-tested 7 Dec 2026 with a fresh
+  wallet (INV-108, 0.1 tUSD8, tx
+  `0x49949dad5705685a7d1496d1e70b4ad5f9e884ced745a13ceb6f9dba4f812cd0`,
+  block 5106243, `isPaid` true). Over-cap and unknown-payee quotes stay
+  blocked with no such button.
 - The recomputed `intentHash` matches a real `PaymentExecuted` event
   exactly; the EIP-3009 domain separator was verified live against version
   `"2"`.

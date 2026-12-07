@@ -100,6 +100,14 @@ interface ChatMsg {
   createdAt: number;
   /** User messages only: the server has received the instruction. */
   sent?: boolean;
+  /** Agent quote messages: the original instruction text, so a blocked
+   *  quote can be re-fetched after a token approval (same inputs →
+   *  deterministic orderId, so the refreshed quote is the same payment). */
+  instruction?: string;
+  /** Token-allowance step state for this quote (UX deadlock fix). */
+  tokenApproval?: "idle" | "approving" | "failed";
+  /** Error / status detail for a failed token approval. */
+  tokenApprovalNote?: string | null;
 }
 
 let msgId = 0;
@@ -214,7 +222,7 @@ export default function Home() {
     patch: Partial<
       Pick<
         ChatMsg,
-        "approval" | "approvalAction" | "txHash" | "approveTxHash" | "approveTxHashes" | "statusTimeouts" | "approvalNote" | "actualFeeWei" | "approveFeeWei" | "approveFeeHashes"
+        "approval" | "approvalAction" | "txHash" | "approveTxHash" | "approveTxHashes" | "statusTimeouts" | "approvalNote" | "actualFeeWei" | "approveFeeWei" | "approveFeeHashes" | "tokenApproval" | "tokenApprovalNote" | "quote"
       >
     >,
   ) {
@@ -286,7 +294,7 @@ export default function Home() {
       if (quote.verdict === "parse-failed") {
         push({ role: "agent", text: `I couldn't use that instruction: ${quote.reason}` });
       } else {
-        push({ role: "agent", quote });
+        push({ role: "agent", quote, instruction: trimmed });
       }
     } catch {
       push({ role: "agent", text: "The quote service is unreachable. Check the app server / RPC and try again." });
@@ -792,6 +800,134 @@ export default function Home() {
     }
   }
 
+  // Token-allowance step (UX deadlock fix, 7 Dec 2026): a fresh wallet has
+  // zero allowance, so checkPayment blocks its quote with "insufficient
+  // allowance" and the approval card never shows Approve & pay — while the
+  // UI offered no way to approve the token first. This button (rendered by
+  // the card ONLY for an insufficient-allowance block) sends exactly the
+  // approve leg the standard path would have sent, then re-fetches the
+  // quote for the same instruction: the orderId is deterministic, so the
+  // refreshed quote is the same payment, now payable. Over-cap,
+  // unknown-payee, duplicate, paused, balance and parse-failed quotes
+  // never reach here — the card gate and the guard below both enforce it.
+  async function approveToken(msgId: number, quote: Quote, instruction: string) {
+    if (quote.verdict !== "blocked" || !/insufficient allowance/i.test(quote.reason)) {
+      push({ role: "agent", text: "This quote doesn't need a token approval — it was blocked for another reason." });
+      return;
+    }
+    if (!instruction.trim()) {
+      push({ role: "agent", text: "I can't re-check this quote — the original instruction is missing. Send the instruction again for a fresh quote." });
+      return;
+    }
+    if (!payer || !walletKey) {
+      push({ role: "agent", text: "Connect a test wallet first — the approval must come from the wallet that will pay." });
+      return;
+    }
+    if (!AGENT_PAY_ADDRESS) return;
+    // A quote is built for one payer: an approval from another wallet
+    // would not fix this quote. Same guard as approve().
+    if (quote.payer && quote.payer.toLowerCase() !== payer.toLowerCase()) {
+      push({ role: "agent", text: "This quote was built for a different wallet — send the instruction again and I'll build a fresh quote for your connected wallet." });
+      return;
+    }
+    // Synchronous lock, keyed by message id (same double-click race as
+    // approve()): a second click before the re-render would send a second
+    // approve tx — harmless (approve is idempotent) but wasted gas.
+    const lockKey = `token:${msgId}`;
+    if (approvalLocks.current.has(lockKey)) return;
+    approvalLocks.current.add(lockKey);
+    setQuoteState(msgId, { tokenApproval: "approving", tokenApprovalNote: undefined });
+    setBusy(true);
+    setBusyStage("Waiting for wallet signature…");
+    try {
+      // L7: verify the RPC is Aevum Testnet before any transaction.
+      try {
+        await assertChainId();
+      } catch (e) {
+        push({ role: "agent", text: `Stopped: ${e instanceof Error ? e.message : "could not verify the chain id"}. No transaction was sent.` });
+        setQuoteState(msgId, { tokenApproval: "failed", tokenApprovalNote: "Chain id could not be verified — no transaction was sent." });
+        return;
+      }
+      const wallet = walletClientFromKey(walletKey.trim() as Hex);
+      const pub = publicClient();
+      const amountBase = BigInt(quote.amountBaseUnits);
+      const approveHash = await wallet.writeContract({
+        address: TUSD8_ADDRESS,
+        abi: ERC20_ABI,
+        functionName: "approve",
+        args: [AGENT_PAY_ADDRESS, amountBase],
+      });
+      setBusyStage("Waiting for network confirmation…");
+      try {
+        const receipt = await pub.waitForTransactionReceipt({ hash: approveHash });
+        // M10: a reverted approve must never lead to a doomed re-check loop
+        // that claims readiness — report it and keep the button available.
+        if (receipt.status === "reverted") {
+          setQuoteState(msgId, {
+            tokenApproval: "failed",
+            tokenApprovalNote: "Token approval reverted on-chain; nothing was approved.",
+          });
+          push({ role: "agent", text: "The token approval reverted on-chain. Nothing was approved — you can try again." });
+          return;
+        }
+      } catch (e) {
+        if (e instanceof WaitForTransactionReceiptTimeoutError) {
+          // The approval tx may or may not have landed; the quote is
+          // re-checked on retry anyway, so a landed approval is reused.
+          setQuoteState(msgId, {
+            tokenApproval: "failed",
+            tokenApprovalNote: "The token approval timed out — it may still confirm. You can retry; the allowance is checked first.",
+          });
+          push({ role: "agent", text: "The token approval timed out before confirmation. It may still land — retrying is safe, the allowance is checked first." });
+          return;
+        }
+        throw e;
+      }
+      // Approval landed — re-run the quote for the same instruction and
+      // payer. The refreshed quote replaces this card in place (approval
+      // back to idle); a fresh "ok" quote shows the normal Approve & pay
+      // buttons, while any other block shows its own reason (e.g. a
+      // balance shortfall surfaces as "insufficient balance", with no
+      // approve-token button — the approval did its job, the funds are
+      // the problem now).
+      const res = await fetch("/api/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: instruction, payer: payer ?? undefined }),
+      });
+      const fresh = (await res.json()) as Quote;
+      setQuoteState(msgId, {
+        quote: fresh,
+        approval: "idle",
+        approvalNote: undefined,
+        tokenApproval: "idle",
+        tokenApprovalNote: undefined,
+      });
+      push({
+        role: "agent",
+        text: `Token approval confirmed (tx ${approveHash}) — ${quote.amount} tUSD8 approved for AgentPay. The quote was re-checked${fresh.verdict === "ok" ? " and is now ready to approve." : ` — it is now: ${fresh.reason}`}`,
+      });
+    } catch (e) {
+      if (isUserRejection(e)) {
+        setQuoteState(msgId, {
+          tokenApproval: "failed",
+          tokenApprovalNote: "You cancelled the signature request. No transaction was sent.",
+        });
+        push({ role: "agent", text: "No problem — you cancelled the wallet request. No transaction was sent, and you can try the token approval again." });
+      } else {
+        setQuoteState(msgId, {
+          tokenApproval: "failed",
+          tokenApprovalNote: e instanceof Error ? e.message.slice(0, 300) : "unknown error",
+        });
+        push({ role: "agent", text: `Token approval failed: ${e instanceof Error ? e.message.slice(0, 300) : "unknown error"}` });
+      }
+    } finally {
+      approvalLocks.current.delete(lockKey);
+      setBusyStage(null);
+      setBusy(false);
+    }
+  }
+
   // Re-poll a delayed transaction by hash. Only the user can trigger it
   // (the "Check status" button on the delayed card); a timeout here simply
   // leaves the quote delayed and locked — never "failed".
@@ -1196,6 +1332,10 @@ export default function Home() {
                       onUndoReject={() => undoReject(m.id)}
                       onCheckStatus={() => m.txHash && checkStatus(m.id, m.quote!, m.txHash)}
                       onUnlockQuote={() => m.quote && unlockQuote(m.id, m.quote)}
+                      onApproveToken={() => approveToken(m.id, m.quote!, m.instruction ?? "")}
+                      tokenApproval={m.tokenApproval ?? "idle"}
+                      tokenApprovalNote={m.tokenApprovalNote ?? null}
+                      hasWallet={!!payer}
                     />
                   </div>
                 )}

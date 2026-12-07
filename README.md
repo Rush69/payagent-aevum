@@ -8,7 +8,7 @@ A small-business owner types a natural-language instruction — *"Pay INV-104 to
 
 ## Demo (3 scenarios, ~3 min)
 
-1. **Success** — *"Pay INV-104 to Acme Supplies 250 tUSD8"* → quote card (payee ✅ registered, address, amount, cap remaining) → Approve → sign once → tx hash + explorer link + `Paid` receipt.
+1. **Success** — *"Pay INV-104 to Acme Supplies 250 tUSD8"* → quote card (payee ✅ registered, address, amount, cap remaining) → Approve → sign once → tx hash + explorer link + `Paid` receipt. A fresh wallet's first quote is blocked for insufficient allowance — the card offers an **Approve tUSD8** button (token, spender, amount shown); after it confirms, the quote re-checks and the normal Approve appears.
 2. **Blocked: over-cap** — *"Pay 5,000 tUSD8 to Acme Supplies"* → agent refuses with the cap reason, nothing on-chain.
 3. **Blocked: unknown payee** — *"Pay 50 tUSD8 to Totally Legit Ltd"* → ⚠️ unregistered payee, blocked (no "pay unverified" path in the demo).
 
